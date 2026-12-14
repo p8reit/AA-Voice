@@ -41,8 +41,8 @@ class VoiceCog(commands.Cog):
     async def same_channel(self, ctx):
         vc = ctx.guild.voice_client
         state = ctx.author.voice
-        if self.connection_lock.locked() and (not vc or not vc.is_connected()):
-            await ctx.respond("Patrick is still connecting. Try again once /voice join completes.", ephemeral=True)
+        if self.connection_lock.locked():
+            await ctx.respond("Patrick is still connecting or disconnecting. Try again once the connection change completes.", ephemeral=True)
             return None
         if vc and not vc.is_connected() and state and state.channel == vc.channel:
             await ctx.respond("Patrick is not fully connected yet. Check /voice status or use /voice leave.", ephemeral=True)

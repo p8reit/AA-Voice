@@ -82,3 +82,12 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await self.cog.leave(self.ctx)
         self.vc.disconnect.assert_awaited_once_with(force=True)
         self.ctx.interaction.edit_original_response.assert_awaited_once_with(content='Patrick disconnected.')
+
+    async def test_play_rejected_during_disconnect_even_if_connected(self):
+        self.ctx.guild.voice_client = self.vc
+        self.vc.is_connected.return_value = True
+        async with self.cog.connection_lock:
+            await self.cog.say(self.ctx, 'hello')
+        self.assertTrue(self.cog.queue.empty())
+        self.assertIsNone(self.cog.worker)
+        self.assertIn('disconnecting', self.ctx.respond.call_args.args[0])

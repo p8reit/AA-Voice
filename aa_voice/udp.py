@@ -58,6 +58,15 @@ def voice_client_class(first=None, last=None):
             log.info("AA-Voice UDP bound to local port %s", sock.getsockname()[1])
 
     class BoundVoiceClient(VoiceClient):
+        def _remove_ssrc(self, *, user_id):
+            # PyCord 2.8.1 assumes an audio receiver exists on client_disconnect.
+            # Playback-only clients have a falsy MISSING reader instead.
+            ssrc = self._id_to_ssrc.pop(user_id, None)
+            if ssrc is not None:
+                if self._reader:
+                    self._reader.speaking_timer.drop_ssrc(ssrc)
+                self._ssrc_to_id.pop(ssrc, None)
+
         def create_connection_state(self):
             return BoundVoiceState(self, hook=self._recv_hook)
 

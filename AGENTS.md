@@ -5,3 +5,7 @@ Keep AuthBot extension isolated; do not modify Alliance Auth core or Patch Notes
 ## 2026-12-13: provider UDP workaround
 
 The provider firewall's UDP return handling was isolated by a STUN A/B/A test at local UDP 62000 (0/3, 3/3, 0/3 with the allow rule removed/added/removed). Do not diagnose this as TTS or DAVE failure: Discord previously timed out at IP discovery. Retain provider firewall; optional AA-Voice-only 62000–62015 binding uses a custom PyCord 2.8.1 state. Review the private socket creation hook before upgrading PyCord. Never modify site-packages or the global ephemeral port range. Live Discord acceptance is outstanding.
+
+## 2026-12-14: voice poller crash
+
+Production traceback identifies PyCord 2.8.1 VoiceClient._remove_ssrc line 320: a playback-only client has a MISSING receiver; client_disconnect raises AttributeError and ends _poll_ws. Guard receiver cleanup in the existing dedicated UDP subclass, preserve both SSRC map removals, and reject playback during connection changes. Keep the hotfix independent of synthesis/performance changes. Live member-disconnect regression required.

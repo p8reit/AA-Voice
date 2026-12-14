@@ -89,3 +89,32 @@ class UDPTests(unittest.TestCase):
         second.close.assert_not_called()
         self.assertEqual(state._socket_reader.resume.call_count, 2)
         self.assertIs(state.hook, client._recv_hook)
+
+    def test_member_disconnect_without_audio_reader(self):
+        class MissingReader:
+            def __bool__(self):
+                return False
+
+        class BaseClient:
+            pass
+
+        modules = {'discord': NS(VoiceClient=BaseClient),
+                   'discord.voice': NS(),
+                   'discord.voice.state': NS(VoiceConnectionState=object)}
+        with patch.dict('sys.modules', modules), patch('aa_voice.udp.version', return_value='2.8.1'):
+            cls = voice_client_class(62000, 62015)
+
+        client = cls()
+        client._reader = MissingReader()
+        client._id_to_ssrc = {10: 100, 20: 200}
+        client._ssrc_to_id = {100: 10, 200: 20}
+        client._remove_ssrc(user_id=10)
+        client._remove_ssrc(user_id=10)
+        self.assertEqual(client._id_to_ssrc, {20: 200})
+        self.assertEqual(client._ssrc_to_id, {200: 20})
+
+        client._reader = Mock()
+        client._remove_ssrc(user_id=20)
+        client._reader.speaking_timer.drop_ssrc.assert_called_once_with(200)
+        self.assertEqual(client._id_to_ssrc, {})
+        self.assertEqual(client._ssrc_to_id, {})

@@ -1,4 +1,4 @@
-# AA-Voice 0.1.0a2
+# AA-Voice 0.1.0a3
 
 Alliance Auth DiscordBot extension for remote Chatterbox speech and cached voice announcements. No separate bot, PyTorch installation, LLM calls, recording or listening.
 
@@ -71,6 +71,19 @@ Allow inbound UDP 62000–62015 in the provider firewall and retain all existing
 This adapter uses PyCord 2.8.1's private VoiceConnectionState._create_socket and public channel.connect(cls=...) extension point. Other PyCord versions are deliberately rejected in fixed-port mode until reviewed and tested. Default behavior remains unchanged when both settings are absent. Check AuthBot stdout for AA-Voice UDP bound to local port and monitor metadata with tcpdump -ni eth0 'udp portrange 62000-62015'. Live Discord handshake, idle persistence, playback, reconnect and port release must be verified on the actual server. If all ports are occupied, socket creation logs an error; the native handshake may time out.
 
 Rollback: remove both settings, restart only AuthBot, remove the provider's dedicated UDP allow rule when no longer needed. Do not change host-wide ephemeral port allocation.
+
+## PyCord 2.8.1 member-disconnect hotfix
+
+In dedicated UDP mode, the custom voice client also guards PyCord's private
+`_remove_ssrc` method against the missing audio receiver in playback-only
+clients. Without this guard, a member leaving after speaking can crash the
+voice websocket poller while the bot appears connected. Both SSRC maps are
+cleaned; actual receiver cleanup is retained if a receiver is present.
+Playback commands are also rejected during any join/leave transition.
+This hotfix applies to the dedicated UDP client only; the unconfigured native
+client remains unchanged. Verify with a member speaking, leaving and rejoining
+while Patrick stays connected, then play another announcement. This is
+separate from UDP discovery failures and does not change synthesis or caching.
 
 ## Smoke test
 

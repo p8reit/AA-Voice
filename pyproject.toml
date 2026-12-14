@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aa-voice"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Remote Chatterbox voice announcements for Alliance Auth"
 requires-python = ">=3.12"
 dependencies = []
