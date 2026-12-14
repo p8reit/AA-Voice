@@ -1,0 +1,94 @@
+# GPU latency qualification (Gamer)
+
+This is an experiment, not a production model change. The pinned image has
+Chatterbox 0.1.6 and PyTorch 2.6.0+cu124. The live GPU was reported as an RTX
+4060 (8 GiB), with FP32 weights. No GPU is available to the development
+sandbox. Do not load a second model alongside the running service.
+
+## Baseline from RackNerd
+
+After installing the performance branch into the Auth venv, while the bot is
+idle:
+
+    cd /home/allianceserver/myauth
+    sudo -u allianceserver /home/allianceserver/venv/auth/bin/python manage.py voice_benchmark --attempts 3
+
+The command bypasses the local WAV cache and reports individual HTTP timing,
+audio duration, real-time factor and medians as JSON. It makes real synthesis
+requests; do not run it during active fleet voice use. It does not write cache
+files or change model configuration.
+
+## Isolated GPU tests
+
+Copy tools/benchmark_gpu.py to Gamer (or clone the performance branch into a
+separate checkout there). Check the actual voice profile via /voices; use the
+corresponding reference WAV in /voices. Verify the compose project and image
+match the existing Gamer service before stopping anything.
+
+Use a controlled maintenance window: stop only the Chatterbox service, run
+one disposable container at a time using the existing image (no build, no
+dependency changes, no service ports), then start the original service and
+check health and a synthesis request. Cached announcements remain usable while
+the TTS service is stopped. The /voices mount stays read-only. Model downloads
+may use the existing model volume; Turbo may need a separate model download or
+Hugging Face access. Do not upgrade production dependencies to make it work.
+
+Example from the existing compose checkout on Gamer, assuming the script is
+available at /root/benchmark_gpu.py, the selected voice is patrick_v2 and the
+existing project is aa-voice-tts:
+
+    cd /root/services/chatterbox-tts
+    docker compose -p aa-voice-tts -f docker-compose.yml -f docker-compose.gpu.yml ps
+    docker compose -p aa-voice-tts -f docker-compose.yml -f docker-compose.gpu.yml stop chatterbox
+
+For each variant, execute the following, substituting flags:
+
+    docker compose -p aa-voice-tts -f docker-compose.yml -f docker-compose.gpu.yml run --rm --no-deps -T --entrypoint python3 chatterbox - --reference /voices/patrick_v2.wav --precision native < /root/benchmark_gpu.py
+
+Variants, each a fresh process:
+
+- Original, native defaults.
+- Original, native defaults plus --cache-conditioning.
+- Original, --precision fp32 (explicit TF32 disabled).
+- Original, --precision tf32 --cache-conditioning.
+- Original, --precision fp16 --cache-conditioning.
+- Original, --precision bf16 --cache-conditioning.
+- Turbo, --model turbo --precision native (only if import and model download work).
+- Turbo, --model turbo --precision native --cache-conditioning (only if supported).
+
+Restore service even if experiments fail:
+
+    docker compose -p aa-voice-tts -f docker-compose.yml -f docker-compose.gpu.yml start chatterbox
+    curl -fsS http://127.0.0.1:8000/health
+
+The script reports GPU synchronized generation time, validation/encoding time,
+audio duration, RTF and peak allocated/reserved CUDA memory. Model loading and
+one warmup are reported/excluded separately. The same reference, texts and
+seed schedule are used; Turbo deliberately uses different CFG/exaggeration
+controls where supported. Optional --save-dir requires a separate writable
+bind mount to audition samples. No automatic selection is made on speed alone.
+
+## Candidate promotion
+
+First qualify native vs cached conditioning for the same original model,
+then compare explicit FP32 vs TF32 using identical conditioning settings.
+Compare FP16/BF16 only after native and TF32; autocast may cause unsupported
+operations or broken audio. Verify all generated WAVs using existing server
+validation, listen for intelligibility and voice similarity, and require
+successful runs with VRAM headroom. Report failures rather than silently
+falling back. If Turbo is unavailable in the pinned image, qualify a separate
+image later; do not change the shared podcast server to accommodate it.
+
+For a future production cache, start with one last-used reference only,
+under the existing model lock; identify it by model instance, resolved path,
+file identity/mtime/size and conditioning parameters (including exaggeration).
+Keep the built-in voice conditioning separately; clear state on unload/reload
+and failure. Requalify A/B/A reference changes, default voice restoration,
+reference replacement and concurrent requests. Do not enable cached mode
+until the exact installed package is verified. Do not use a global mutable
+conditioning cache outside the lock.
+
+Changing the synthesis model or conditioning/precision policy requires a new
+AA_VOICE_REVISION and rebuilt voice library only after acceptance. Tempo-only
+changes do not. Prefetch and streaming remain separate work after playback
+lifecycle hardening and measured inference bottlenecks.

@@ -133,6 +133,14 @@ Validated PCM WAV with atomic writes. SHA-256 keys include the full request and 
 
 Disconnect the bot from voice, restore the settings backup (or remove only the app and AA_VOICE settings), restart authbot, optionally uninstall aa-voice. Keep the audio cache if desired. No changes to existing database schema, Auth core or Chatterbox source.
 
+## Benchmarks
+
+Run `manage.py voice_benchmark --attempts 3` from the Auth virtualenv when
+Patrick is idle. This bypasses the recording cache and measures the real
+private HTTP speech API, without changing stored clips. See
+[GPU qualification](docs/gpu-qualification.md) for isolated conditioning,
+precision and Turbo experiments on Gamer.
+
 ## Development
 
     python -m unittest discover -s tests -v
