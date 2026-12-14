@@ -3,6 +3,7 @@ import asyncio
 import io
 import logging
 import random
+import time
 
 import discord
 from discord.ext import commands
@@ -10,6 +11,7 @@ from django.conf import settings
 
 from aa_voice.audio import AudioError, Cache, MAX_TEXT
 from aa_voice.config import config
+from aa_voice.playback import PlaybackSettings
 from aa_voice.sayings import SAYINGS
 from aa_voice.udp import voice_client_class
 
@@ -23,6 +25,7 @@ class VoiceCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.cache = Cache(config())
+        self.playback = PlaybackSettings.from_settings(settings)
         self.queue = asyncio.Queue(maxsize=5)
         self.worker = None
         self.epoch = 0
@@ -183,7 +186,7 @@ class VoiceCog(commands.Cog):
         if self.queue.full():
             await ctx.respond("Queue is full. Try again shortly.", ephemeral=True)
             return False
-        self.queue.put_nowait((ctx, vc, vc.channel.id, self.epoch, text, permanent))
+        self.queue.put_nowait((ctx, vc, vc.channel.id, self.epoch, text, permanent, time.monotonic()))
         if not self.worker or self.worker.done():
             self.worker = asyncio.create_task(self.run_queue())
         await ctx.respond("Announcement queued.", ephemeral=True)
@@ -195,15 +198,20 @@ class VoiceCog(commands.Cog):
 
     async def run_queue(self):
         while not self.queue.empty():
-            ctx, vc, channel_id, epoch, text, permanent = self.queue.get_nowait()
+            ctx, vc, channel_id, epoch, text, permanent, queued_at = self.queue.get_nowait()
             try:
                 if not self.still_valid(vc, channel_id, epoch):
                     continue
+                prepare_start = time.monotonic()
                 data, hit = await asyncio.to_thread(self.cache.get, text, permanent)
+                prepared_at = time.monotonic()
                 if not self.still_valid(vc, channel_id, epoch):
                     continue
-                await self.play_audio(vc, data)
-                log.info("AA-Voice playback completed (cache_hit=%s)", hit)
+                await self.play_audio(vc, data, permanent, queued_at=queued_at,
+                                      prepare_start=prepare_start, prepared_at=prepared_at,
+                                      cache_hit=hit)
+                if self.still_valid(vc, channel_id, epoch):
+                    log.info("AA-Voice playback completed (cache_hit=%s)", hit)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -217,7 +225,8 @@ class VoiceCog(commands.Cog):
             finally:
                 self.queue.task_done()
 
-    async def play_audio(self, vc, data):
+    async def play_audio(self, vc, data, permanent, *, queued_at, prepare_start,
+                         prepared_at, cache_hit):
         loop = asyncio.get_running_loop()
         finished = loop.create_future()
 
@@ -232,12 +241,22 @@ class VoiceCog(commands.Cog):
             if not loop.is_closed():
                 loop.call_soon_threadsafe(resolve, error)
 
-        source = discord.FFmpegPCMAudio(io.BytesIO(data), pipe=True)
+        start = time.monotonic()
+        source = discord.FFmpegPCMAudio(io.BytesIO(data), pipe=True,
+                                       options=self.playback.ffmpeg_options(permanent))
         try:
-            vc.play(source, after=after)
+            vc.play(source, after=after, **self.playback.opus_options())
         except Exception:
             source.cleanup()
             raise
+        submitted_at = time.monotonic()
+        if self.playback.log_timings:
+            log.info("AA-Voice timing kind=%s cache_hit=%s queue_ms=%.1f prepare_ms=%.1f "
+                     "player_submit_ms=%.1f total_submit_ms=%.1f speed=%.2f bitrate=%d",
+                     "clip" if permanent else "say", cache_hit,
+                     (prepare_start - queued_at) * 1000, (prepared_at - prepare_start) * 1000,
+                     (submitted_at - start) * 1000, (submitted_at - queued_at) * 1000,
+                     self.playback.speed(permanent), self.playback.bitrate)
         try:
             await asyncio.wait_for(finished, timeout=75)
         except (asyncio.TimeoutError, asyncio.CancelledError):

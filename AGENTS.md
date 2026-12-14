@@ -9,3 +9,7 @@ The provider firewall's UDP return handling was isolated by a STUN A/B/A test at
 ## 2026-12-14: voice poller crash
 
 Production traceback identifies PyCord 2.8.1 VoiceClient._remove_ssrc line 320: a playback-only client has a MISSING receiver; client_disconnect raises AttributeError and ends _poll_ws. Guard receiver cleanup in the existing dedicated UDP subclass, preserve both SSRC map removals, and reject playback during connection changes. Keep the hotfix independent of synthesis/performance changes. Live member-disconnect regression required.
+
+## 2026-12-14: performance workstream
+
+Keep synthesis speed at 1.0 and apply tempo at FFmpeg playback, preserving cache keys. PyCord 2.8.1 retains its encoder per voice client; pass voice-oriented encoder options on play and rejoin after config changes. Distinguish queue/prepare/player-submit timing from audible latency. Do not parallelize voice players or mutate GPU conditioning across simultaneous requests. Production GPU experiments require measured qualification in an isolated process and preserve the existing model and reference files.

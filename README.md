@@ -1,4 +1,4 @@
-# AA-Voice 0.1.0a3
+# AA-Voice 0.1.0a4
 
 Alliance Auth DiscordBot extension for remote Chatterbox speech and cached voice announcements. No separate bot, PyTorch installation, LLM calls, recording or listening.
 
@@ -58,6 +58,30 @@ Back up the existing Alliance Auth local.py before editing. Add once:
     AA_VOICE_ROLE_IDS = []
 
 The cog uses the existing DISCORD_GUILD_ID setting. Add numeric Discord FC role IDs only after initial testing. Ensure the bot has View Channel, Connect and Speak in the test voice channel, and Voice States intent. Use an original or authorized cartoon-style reference recording named patrick.wav in the Chatterbox host's data/voices directory. Verify /voices lists it before switching AA_VOICE_PROFILE to patrick. Bump the revision whenever the model, voice reference or synthesis configuration changes, then preload again. Never commit audio references or generated audio.
+
+## Playback performance
+
+Playback settings (defaults shown):
+
+    AA_VOICE_CLIP_SPEED = 1.20
+    AA_VOICE_SAY_SPEED = 1.25
+    AA_VOICE_OPUS_BITRATE = 48
+    AA_VOICE_LOG_TIMINGS = True
+
+Speed is a finite number between 0.75 and 2.0; use 1.0 to disable the FFmpeg
+atempo filter. Bitrate is an integer between 16 and 128 kbps. PyCord's
+encoder is initialized in voice mode on the first playback of a new voice
+client; restart AuthBot and rejoin to apply changed settings. These controls
+do not change the TTS payload, existing WAVs, or cache keys. No preload
+is required for a playback-speed change.
+
+INFO timing records report queue_ms (enqueue to prepare), prepare_ms (cache
+lookup plus any synthesis and HTTP transfer), player_submit_ms (FFmpeg
+creation and PyCord play call), and total_submit_ms (enqueue to play call
+return). These are not measurements of the first audible packet. Logs include
+clip/say, cache hit, configured tempo and encoder bitrate, not announcement
+text. Playback remains serialized; GPU prefetch and model changes are not
+part of this release.
 
 ## Optional dedicated voice UDP ports
 
