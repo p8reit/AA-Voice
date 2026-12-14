@@ -18,6 +18,45 @@ audio duration, real-time factor and medians as JSON. It makes real synthesis
 requests; do not run it during active fleet voice use. It does not write cache
 files or change model configuration.
 
+## Measured RackNerd baseline (2026-12-14)
+
+Operator reported successful deployment of AA-Voice 0.1.0a4 and live new
+sayings, with profile patrick_v2 and cache revision v3. Three uncached HTTP
+requests per case (9/9 successful):
+
+| Case | Median HTTP seconds | Median audio seconds | Median RTF |
+| --- | ---: | ---: | ---: |
+| Short | 2.534247 | 1.80 | 1.473399 |
+| Medium | 3.842842 | 3.20 | 1.200888 |
+| Long | 9.822459 | 8.40 | 1.169340 |
+
+These are end-to-end API measurements, not isolated GPU times. Medians of
+duration, latency and individual RTF ratios are computed separately.
+
+A second remote test held the reference, temperature and exaggeration fixed,
+with seeds 1001–1003, testing CFG 0.50, 0.25 and 0.00 in that fixed order
+within each trial. Reported medians:
+
+| Case | CFG | Success | Latency (s) | Audio (s) | RTF |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short | 0.50 | 3/3 | 2.921 | 2.120 | 1.397 |
+| Short | 0.25 | 3/3 | 2.604 | 1.800 | 1.408 |
+| Medium | 0.50 | 3/3 | 4.346 | 3.360 | 1.324 |
+| Medium | 0.25 | 3/3 | 5.500 | 4.200 | 1.263 |
+| Short | 0.00 | 0/3 | — | — | — |
+| Medium | 0.00 | 0/3 | — | — | — |
+
+Decision: retain CFG 0.50. Reduced guidance did not consistently improve
+latency or RTF; disabling guidance failed every request. Underlying HTTP
+status/body was not captured, and fixed trial order and small sample size
+limit causal conclusions. No change to synthesis settings or cache revision.
+Do not repeat failing CFG=0 requests just for performance testing.
+
+Gamer is currently inaccessible to the operator. Continue measuring cached
+and uncached playback stages from RackNerd; isolated model qualification
+remains blocked by lack of host access. Do not add concurrent playback
+or prefetch until the audio-player teardown lifecycle is hardened and tested.
+
 ## Isolated GPU tests
 
 Copy tools/benchmark_gpu.py to Gamer (or clone the performance branch into a
