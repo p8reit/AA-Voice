@@ -1,0 +1,3 @@
+# AA-Voice development contract
+
+Keep AuthBot extension isolated; do not modify Alliance Auth core or Patch Notes rendering or deployment configuration. No additional runtime dependencies without need. Never commit credentials, generated audio or reference recordings. Test using `python -m unittest discover -s tests -v`. Distinguish mocked and live Discord/GPU checks. Keep commands restricted to a configured guild and authorized roles. Keep the TTS endpoint on a private loopback tunnel. Cache revision must change when the voice reference or model changes. Update tests and README when command or API behavior changes.
