@@ -53,6 +53,12 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         self.ctx.interaction.edit_original_response.assert_awaited_once_with(content='Patrick joined. Use /voice play or /voice say.')
         self.vc.disconnect.assert_not_awaited()
 
+    async def test_join_uses_configured_client(self):
+        cls = object()
+        with patch.dict(self.cog.join.__globals__, {"voice_client_class": Mock(return_value=cls)}):
+            await self.cog.join(self.ctx)
+        self.channel.connect.assert_awaited_once_with(timeout=60, reconnect=True, cls=cls)
+
     async def test_join_timeout_finishes_deferred_response(self):
         self.channel.connect.side_effect = asyncio.TimeoutError
         with self.assertLogs('test_voice_cog', logging.ERROR):

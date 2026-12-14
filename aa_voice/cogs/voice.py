@@ -11,6 +11,7 @@ from django.conf import settings
 from aa_voice.audio import AudioError, Cache, MAX_TEXT
 from aa_voice.config import config
 from aa_voice.sayings import SAYINGS
+from aa_voice.udp import voice_client_class
 
 log = logging.getLogger(__name__)
 
@@ -92,11 +93,19 @@ class VoiceCog(commands.Cog):
             else:
                 try:
                     log.info("AA-Voice connecting to channel %s", channel.id)
-                    vc = await channel.connect(timeout=60, reconnect=True)
+                    cls = voice_client_class(
+                        getattr(settings, "AA_VOICE_UDP_PORT_MIN", None),
+                        getattr(settings, "AA_VOICE_UDP_PORT_MAX", None),
+                    )
+                    kwargs = {"cls": cls} if cls is not None else {}
+                    vc = await channel.connect(timeout=60, reconnect=True, **kwargs)
                     if vc.is_connected():
                         message = "Patrick joined. Use /voice play or /voice say."
                     else:
                         message = "Patrick is not fully connected. Check /voice status or use /voice leave."
+                except (ValueError, RuntimeError):
+                    log.exception("AA-Voice voice configuration or runtime error")
+                    message = "Voice configuration or runtime error. Check AuthBot logs."
                 except asyncio.TimeoutError:
                     log.exception("AA-Voice connection timed out")
                     message = "Voice handshake timed out. Check the AuthBot voice connection logs."

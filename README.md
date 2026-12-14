@@ -1,4 +1,4 @@
-# AA-Voice 0.1.0a1
+# AA-Voice 0.1.0a2
 
 Alliance Auth DiscordBot extension for remote Chatterbox speech and cached voice announcements. No separate bot, PyTorch installation, LLM calls, recording or listening.
 
@@ -58,6 +58,19 @@ Back up the existing Alliance Auth local.py before editing. Add once:
     AA_VOICE_ROLE_IDS = []
 
 The cog uses the existing DISCORD_GUILD_ID setting. Add numeric Discord FC role IDs only after initial testing. Ensure the bot has View Channel, Connect and Speak in the test voice channel, and Voice States intent. Use an original or authorized cartoon-style reference recording named patrick.wav in the Chatterbox host's data/voices directory. Verify /voices lists it before switching AA_VOICE_PROFILE to patrick. Bump the revision whenever the model, voice reference or synthesis configuration changes, then preload again. Never commit audio references or generated audio.
+
+## Optional dedicated voice UDP ports
+
+Normally leave both settings unset to use native PyCord ephemeral ports. If a provider's inbound firewall drops UDP replies (verified by a fixed-port STUN A/B/A test), use a small explicit range outside the host's automatic ephemeral range:
+
+    AA_VOICE_UDP_PORT_MIN = 62000
+    AA_VOICE_UDP_PORT_MAX = 62015
+
+Allow inbound UDP 62000–62015 in the provider firewall and retain all existing security rules. Choose unused ports outside the host ephemeral range; verify with sysctl net.ipv4.ip_local_port_range and ss -lunp. The selected socket binds before Discord IP discovery, including replacement sockets on reconnect. No broad ephemeral allowance or global sysctl change. Prefer stateful OS filtering for unsolicited inbound UDP; do not open a large range. The optional mode accepts 1–16 unprivileged ports, tries the next one if busy, and never falls back to an unapproved port.
+
+This adapter uses PyCord 2.8.1's private VoiceConnectionState._create_socket and public channel.connect(cls=...) extension point. Other PyCord versions are deliberately rejected in fixed-port mode until reviewed and tested. Default behavior remains unchanged when both settings are absent. Check AuthBot stdout for AA-Voice UDP bound to local port and monitor metadata with tcpdump -ni eth0 'udp portrange 62000-62015'. Live Discord handshake, idle persistence, playback, reconnect and port release must be verified on the actual server. If all ports are occupied, socket creation logs an error; the native handshake may time out.
+
+Rollback: remove both settings, restart only AuthBot, remove the provider's dedicated UDP allow rule when no longer needed. Do not change host-wide ephemeral port allocation.
 
 ## Smoke test
 
