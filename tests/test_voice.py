@@ -1,0 +1,78 @@
+"""Test our connection handling with mocked Discord/Django boundaries."""
+import asyncio
+import importlib.util
+import logging
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, Mock, patch
+
+
+class Group:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def command(self, **kwargs):
+        return lambda fn: fn
+
+
+class Channel:
+    pass
+
+
+def load_cog():
+    settings = NS(DISCORD_GUILD_ID=1, AA_VOICE_ROLE_IDS=[])
+    discord = NS(SlashCommandGroup=Group, VoiceChannel=Channel, Option=lambda *a, **k: None)
+    modules = {'discord': discord, 'discord.ext': NS(commands=NS(Cog=object)),
+               'django': NS(conf=NS(settings=settings)), 'django.conf': NS(settings=settings),
+               'aa_voice.config': NS(config=Mock())}
+    spec = importlib.util.spec_from_file_location('test_voice_cog', Path(__file__).resolve().parents[1] / 'aa_voice/cogs/voice.py')
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict('sys.modules', modules):
+        spec.loader.exec_module(module)
+    return module.VoiceCog
+
+
+class VoiceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.cog = load_cog()(NS(intents=NS(voice_states=True)))
+        self.channel = Channel()
+        self.channel.id = 2
+        self.channel.permissions_for = Mock(return_value=NS(view_channel=True, connect=True, speak=True))
+        self.vc = NS(channel=self.channel, is_connected=Mock(return_value=True),
+                     is_playing=Mock(return_value=False), disconnect=AsyncMock())
+        self.channel.connect = AsyncMock(return_value=self.vc)
+        self.ctx = NS(guild=NS(id=1, me=object(), voice_client=None),
+                      author=NS(voice=NS(channel=self.channel), guild_permissions=NS(administrator=True)),
+                      respond=AsyncMock(), defer=AsyncMock(),
+                      interaction=NS(edit_original_response=AsyncMock()))
+
+    async def test_join_enables_native_reconnect(self):
+        await self.cog.join(self.ctx)
+        self.channel.connect.assert_awaited_once_with(timeout=60, reconnect=True)
+        self.ctx.interaction.edit_original_response.assert_awaited_once_with(content='Patrick joined. Use /voice play or /voice say.')
+        self.vc.disconnect.assert_not_awaited()
+
+    async def test_join_timeout_finishes_deferred_response(self):
+        self.channel.connect.side_effect = asyncio.TimeoutError
+        with self.assertLogs('test_voice_cog', logging.ERROR):
+            await self.cog.join(self.ctx)
+        self.assertIn('timed out', self.ctx.interaction.edit_original_response.call_args.kwargs['content'])
+
+    async def test_permission_failure_does_not_connect(self):
+        self.channel.permissions_for.return_value.speak = False
+        await self.cog.join(self.ctx)
+        self.channel.connect.assert_not_awaited()
+        self.assertIn('permissions', self.ctx.respond.call_args.args[0])
+
+    async def test_pending_join_explained(self):
+        async with self.cog.connection_lock:
+            await self.cog.say(self.ctx, 'hello')
+        self.assertIn('still connecting', self.ctx.respond.call_args.args[0])
+
+    async def test_leave_can_cancel_unready_connection(self):
+        self.ctx.guild.voice_client = self.vc
+        self.vc.is_connected.return_value = False
+        await self.cog.leave(self.ctx)
+        self.vc.disconnect.assert_awaited_once_with(force=True)
+        self.ctx.interaction.edit_original_response.assert_awaited_once_with(content='Patrick disconnected.')

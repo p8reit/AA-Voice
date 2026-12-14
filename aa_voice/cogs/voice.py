@@ -40,6 +40,12 @@ class VoiceCog(commands.Cog):
     async def same_channel(self, ctx):
         vc = ctx.guild.voice_client
         state = ctx.author.voice
+        if self.connection_lock.locked() and (not vc or not vc.is_connected()):
+            await ctx.respond("Patrick is still connecting. Try again once /voice join completes.", ephemeral=True)
+            return None
+        if vc and not vc.is_connected() and state and state.channel == vc.channel:
+            await ctx.respond("Patrick is not fully connected yet. Check /voice status or use /voice leave.", ephemeral=True)
+            return None
         if not vc or not vc.is_connected() or not state or state.channel != vc.channel:
             await ctx.respond("Join Patrick's voice channel first.", ephemeral=True)
             return None
@@ -66,32 +72,51 @@ class VoiceCog(commands.Cog):
         if not state or not isinstance(state.channel, discord.VoiceChannel):
             return await ctx.respond("Join a regular voice channel first.", ephemeral=True)
         channel = state.channel
+        if not self.bot.intents.voice_states:
+            return await ctx.respond("AuthBot voice-state intent is disabled.", ephemeral=True)
+        permissions = channel.permissions_for(ctx.guild.me)
+        if not (permissions.view_channel and permissions.connect and permissions.speak):
+            return await ctx.respond("Patrick needs View Channel, Connect and Speak permissions.", ephemeral=True)
+        if self.connection_lock.locked():
+            return await ctx.respond("A voice connection change is already in progress.", ephemeral=True)
         await ctx.defer(ephemeral=True)
         async with self.connection_lock:
             vc = ctx.guild.voice_client
             if vc and vc.is_connected():
                 message = ("Already here!" if vc.channel == channel
                            else "Patrick is already in another channel; leave there first.")
+            elif vc is not None:
+                message = "Patrick has a pending voice connection. Use /voice leave before retrying."
             elif not ctx.author.voice or ctx.author.voice.channel != channel:
                 message = "Your voice channel changed; try again."
             else:
                 try:
-                    await channel.connect(timeout=15, reconnect=False)
-                    message = "Patrick joined. Use /voice play or /voice say."
+                    log.info("AA-Voice connecting to channel %s", channel.id)
+                    vc = await channel.connect(timeout=60, reconnect=True)
+                    if vc.is_connected():
+                        message = "Patrick joined. Use /voice play or /voice say."
+                    else:
+                        message = "Patrick is not fully connected. Check /voice status or use /voice leave."
+                except asyncio.TimeoutError:
+                    log.exception("AA-Voice connection timed out")
+                    message = "Voice handshake timed out. Check the AuthBot voice connection logs."
                 except Exception:
                     log.exception("AA-Voice connection failed")
                     message = "Voice connection failed; check permissions and PyCord voice support."
-        await ctx.followup.send(message, ephemeral=True)
+        await ctx.interaction.edit_original_response(content=message)
 
     @voice.command(name="leave", description="Clear the queue and disconnect Patrick")
     async def leave(self, ctx):
         if not await self.authorized(ctx):
             return
-        vc = await self.same_channel(ctx)
-        if vc is None:
-            return
+        vc = ctx.guild.voice_client
+        state = ctx.author.voice
+        if not vc or not state or state.channel != vc.channel:
+            return await ctx.respond("Join Patrick's voice channel first.", ephemeral=True)
         await ctx.defer(ephemeral=True)
         async with self.connection_lock:
+            if ctx.guild.voice_client is not vc:
+                return await ctx.interaction.edit_original_response(content="Patrick is already disconnected.")
             self.clear(vc)
             try:
                 await vc.disconnect(force=True)
@@ -99,7 +124,7 @@ class VoiceCog(commands.Cog):
             except Exception:
                 log.exception("AA-Voice disconnect failed")
                 message = "Disconnect failed; contact an administrator."
-        await ctx.followup.send(message, ephemeral=True)
+        await ctx.interaction.edit_original_response(content=message)
 
     @voice.command(name="stop", description="Stop playback and clear pending announcements")
     async def stop(self, ctx):
@@ -142,6 +167,7 @@ class VoiceCog(commands.Cog):
         vc = ctx.guild.voice_client
         connected = bool(vc and vc.is_connected())
         await ctx.respond(f"Connected: {connected}; pending: {self.queue.qsize()}; "
+                          f"connecting/changing: {self.connection_lock.locked()}; "
                           f"working: {bool(self.worker and not self.worker.done())}.", ephemeral=True)
 
     async def enqueue(self, ctx, vc, text, permanent):
