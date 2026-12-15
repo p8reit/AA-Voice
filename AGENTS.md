@@ -9,3 +9,7 @@ The provider firewall's UDP return handling was isolated by a STUN A/B/A test at
 ## 2026-12-14: voice poller crash
 
 Production traceback identifies PyCord 2.8.1 VoiceClient._remove_ssrc line 320: a playback-only client has a MISSING receiver; client_disconnect raises AttributeError and ends _poll_ws. Guard receiver cleanup in the existing dedicated UDP subclass, preserve both SSRC map removals, and reject playback during connection changes. Keep the hotfix independent of synthesis/performance changes. Live member-disconnect regression required.
+
+## 2026-12-15: social and memory increments
+
+Social MVP commit 6cca6f0 passed 32 tests and user-reported live acceptance; merged at a235f38. PyCord 2.8.1 start_recording explicitly warns DAVE reception is broken; do not change production voice dependencies. Persistent memory MVP is exact-match, administrator-taught shared responses only, with no raw transcript collection. Run migrations and isolated database checks before live acceptance. Keep queued speech authorization and connection epoch validation across asynchronous lookups. Dynamic WAV cache remains bounded; selection counts are queue counts, not completed playback.
