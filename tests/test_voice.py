@@ -124,3 +124,36 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         await self.cog.join(self.ctx)
         self.cog.play_audio.assert_not_awaited()
         self.assertIn("Patrick joined", self.ctx.interaction.edit_original_response.call_args.kwargs["content"])
+
+    async def test_ask_queues_known_response(self):
+        self.ctx.guild.voice_client = self.vc
+        with patch("aa_voice.conversation.lookup", return_value=[(1, "Hello!")]), patch("aa_voice.conversation.selected") as selected:
+            await self.cog.ask(self.ctx, "hello")
+            await self.cog.queue.join()
+            selected.assert_called_once_with(1, 1)
+        self.cog.play_audio.assert_awaited_once_with(self.vc, b"cached")
+        self.assertEqual(self.cog.cache.get.call_args.args, ("Hello!", False))
+
+    async def test_unknown_question_does_not_generate(self):
+        self.ctx.guild.voice_client = self.vc
+        with patch("aa_voice.conversation.lookup", return_value=[]):
+            await self.cog.ask(self.ctx, "unknown")
+        self.cog.cache.get.assert_not_called()
+        self.assertIsNone(self.cog.worker)
+
+    async def test_teach_requires_administrator(self):
+        self.ctx.author.guild_permissions.administrator = False
+        self.cog.authorized = AsyncMock(return_value=True)
+        with patch("aa_voice.conversation.teach") as teach:
+            await self.cog.teach(self.ctx, "question", "answer")
+        teach.assert_not_called()
+
+    async def test_ask_rejects_channel_change_during_lookup(self):
+        self.ctx.guild.voice_client = self.vc
+        def lookup(*args):
+            self.cog.epoch += 1
+            return [(1, "Hello!")]
+        with patch("aa_voice.conversation.lookup", side_effect=lookup):
+            await self.cog.ask(self.ctx, "hello")
+        self.assertTrue(self.cog.queue.empty())
+        self.assertIsNone(self.cog.worker)
