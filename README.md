@@ -31,7 +31,7 @@ On the bot host:
 
 ## Install from Git
 
-Example for an existing Auth deployment with the allianceserver service account. Run as a privileged operator. Adjust paths for other installations. Existing voice dependencies must already be installed. No migrations required.
+Example for an existing Auth deployment with the allianceserver service account. Run as a privileged operator. Adjust paths for other installations. Existing voice dependencies must already be installed. Run `manage.py migrate aa_voice` after installing the memory increment and before restarting AuthBot.
 
     git clone https://github.com/p8reit/AA-Voice.git /opt/aa-voice
     chown -R allianceserver:"$(id -gn allianceserver)" /opt/aa-voice
@@ -109,7 +109,7 @@ Validated PCM WAV with atomic writes. SHA-256 keys include the full request and 
 
 ## Rollback
 
-Disconnect the bot from voice, restore the settings backup (or remove only the app and AA_VOICE settings), restart authbot, optionally uninstall aa-voice. Keep the audio cache if desired. No changes to existing database schema, Auth core or Chatterbox source.
+Disconnect the bot from voice, restore the settings backup (or remove only the app and AA_VOICE settings), restart authbot, optionally uninstall aa-voice. Keep the audio cache if desired. The memory increment adds an AA-Voice-owned table only; rollback may leave this table intact. No changes to Auth core or Chatterbox source.
 
 ## Development
 
@@ -121,3 +121,13 @@ See AGENTS.md for the development contract.
 ## Cached social playback
 
 Explicit successful joins and voluntary leaves play existing hello/goodbye sayings only from cache. Missing audio is skipped; no synthesis request is made. Social playback shares a lock with queued announcements and has a ten-second timeout. Repeated join commands do not greet again. Disable either setting independently. Preload hello and goodbye while the bot is idle. No member listening, recording, personalized memory or database migrations are included in this increment. Live acceptance: join, repeat join, queue a long announcement then leave, and repeat with TTS offline. Verify farewell precedes disconnect and other bot commands still work.
+
+## Persistent conversation MVP
+
+- `/voice teach question response`: configured guild administrators only; add an approved, non-sensitive shared response (180 characters per field). Multiple distinct answers are allowed. Duplicate normalized question and identical response are ignored.
+- `/voice ask question`: authorized users in Patrick's channel; exact matching ignores case, repeated whitespace and terminal punctuation. The least-selected answer is queued through the existing playback engine. First playback may synthesize audio, subsequent playback can reuse the bounded dynamic cache. Selection counts count queued answers, not completed playback.
+- `/voice forget question`: administrators remove all shared answers to that normalized question. Existing audio and already queued announcements are not purged. Use /voice stop to cancel queued announcements.
+
+No raw questions from ordinary ask commands, member histories, recordings, semantic matching or LLM calls are stored or performed by this increment. Only administrator-taught content is persisted. Do not teach confidential or personal material; learned answers are spoken to the entire voice channel. No personal profiles yet.
+
+Before live testing, back up the database, install the branch without dependencies, run `manage.py makemigrations aa_voice --check --dry-run`, `manage.py migrate aa_voice --plan`, then `manage.py migrate aa_voice`. Restart only AuthBot. Teach a question, ask twice with differing case, restart AuthBot, ask again, teach a second answer, test rotation, forget the question, and confirm it is unknown. Test denied teaching as a non-admin. Verify cache hits in logs. Keep the existing social and UDP acceptance checks.
