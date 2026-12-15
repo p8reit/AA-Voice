@@ -10,6 +10,7 @@ from django.conf import settings
 
 from aa_voice.audio import AudioError, Cache, MAX_TEXT
 from aa_voice.config import config
+from aa_voice import conversation
 from aa_voice.sayings import SAYINGS
 from aa_voice.udp import voice_client_class
 
@@ -173,6 +174,74 @@ class VoiceCog(commands.Cog):
         text = random.choice(choices)
         if await self.enqueue(ctx, vc, text, True):
             self.last[category] = text
+
+    @voice.command(name="teach", description="Admin: add an approved shared response")
+    async def teach(self, ctx, question: discord.Option(str), response: discord.Option(str)):
+        if not await self.authorized(ctx):
+            return
+        if not ctx.author.guild_permissions.administrator:
+            return await ctx.respond("Only administrators can teach shared responses.", ephemeral=True)
+        await ctx.defer(ephemeral=True)
+        try:
+            created = await asyncio.to_thread(conversation.teach, ctx.guild.id, question, response)
+            message = "Response learned. First playback will generate audio if needed." if created else "Response already known."
+        except ValueError as exc:
+            message = str(exc)
+        except Exception as exc:
+            log.warning("AA-Voice teach failed (%s)", type(exc).__name__)
+            message = "Memory unavailable. Check AuthBot logs and migrations."
+        await ctx.interaction.edit_original_response(content=message)
+
+    @voice.command(name="forget", description="Admin: remove shared responses to a question")
+    async def forget(self, ctx, question: discord.Option(str)):
+        if not await self.authorized(ctx):
+            return
+        if not ctx.author.guild_permissions.administrator:
+            return await ctx.respond("Only administrators can remove shared responses.", ephemeral=True)
+        await ctx.defer(ephemeral=True)
+        try:
+            count = await asyncio.to_thread(conversation.forget, ctx.guild.id, question)
+            message = f"Removed {count} shared responses. Audio cache is unchanged."
+        except ValueError as exc:
+            message = str(exc)
+        except Exception as exc:
+            log.warning("AA-Voice forget failed (%s)", type(exc).__name__)
+            message = "Memory unavailable. Check AuthBot logs and migrations."
+        await ctx.interaction.edit_original_response(content=message)
+
+    @voice.command(name="ask", description="Ask Patrick a question from his response library")
+    async def ask(self, ctx, question: discord.Option(str)):
+        if not await self.authorized(ctx):
+            return
+        vc = await self.same_channel(ctx)
+        if vc is None:
+            return
+        epoch, channel_id = self.epoch, vc.channel.id
+        await ctx.defer(ephemeral=True)
+        try:
+            rows = await asyncio.to_thread(conversation.lookup, ctx.guild.id, question)
+            if not rows:
+                return await ctx.interaction.edit_original_response(content="I don't know that one yet.")
+            if (self.connection_lock.locked() or not self.still_valid(vc, channel_id, epoch)
+                    or ctx.guild.voice_client is not vc or not ctx.author.voice
+                    or ctx.author.voice.channel != vc.channel):
+                return await ctx.interaction.edit_original_response(content="Voice channel changed. Try again.")
+            if self.queue.full():
+                return await ctx.interaction.edit_original_response(content="Queue is full. Try again shortly.")
+            pk, response = rows[0]
+            self.queue.put_nowait((ctx, vc, channel_id, epoch, response, False))
+            if not self.worker or self.worker.done():
+                self.worker = asyncio.create_task(self.run_queue())
+            try:
+                await asyncio.to_thread(conversation.selected, ctx.guild.id, pk)
+            except Exception as exc:
+                log.warning("AA-Voice selection count failed (%s)", type(exc).__name__)
+            await ctx.interaction.edit_original_response(content="Known response queued.")
+        except ValueError as exc:
+            await ctx.interaction.edit_original_response(content=str(exc))
+        except Exception as exc:
+            log.warning("AA-Voice ask failed (%s)", type(exc).__name__)
+            await ctx.interaction.edit_original_response(content="Memory unavailable. Check AuthBot logs and migrations.")
 
     @voice.command(name="status", description="Show voice connection and queue status")
     async def status(self, ctx):
