@@ -28,6 +28,7 @@ class VoiceCog(commands.Cog):
         self.epoch = 0
         self.connection_lock = asyncio.Lock()
         self.last = {}
+        self.playback_lock = asyncio.Lock()
 
     async def authorized(self, ctx):
         roles = {int(x) for x in getattr(settings, "AA_VOICE_ROLE_IDS", [])}
@@ -101,6 +102,8 @@ class VoiceCog(commands.Cog):
                     vc = await channel.connect(timeout=60, reconnect=True, **kwargs)
                     if vc.is_connected():
                         message = "Patrick joined. Use /voice play or /voice say."
+                        if getattr(settings, "AA_VOICE_AUTO_GREETING", True):
+                            await self.social_play(vc, "hello")
                     else:
                         message = "Patrick is not fully connected. Check /voice status or use /voice leave."
                 except (ValueError, RuntimeError):
@@ -128,6 +131,8 @@ class VoiceCog(commands.Cog):
                 return await ctx.interaction.edit_original_response(content="Patrick is already disconnected.")
             self.clear(vc)
             try:
+                if vc.is_connected() and getattr(settings, "AA_VOICE_AUTO_FAREWELL", True):
+                    await self.social_play(vc, "goodbye")
                 await vc.disconnect(force=True)
                 message = "Patrick disconnected."
             except Exception:
@@ -179,6 +184,28 @@ class VoiceCog(commands.Cog):
                           f"connecting/changing: {self.connection_lock.locked()}; "
                           f"working: {bool(self.worker and not self.worker.done())}.", ephemeral=True)
 
+    async def social_play(self, vc, category):
+        """Best-effort cached speech during an explicit connection transition."""
+        channel_id, epoch = vc.channel.id, self.epoch
+        choices = list(SAYINGS[category])
+        random.shuffle(choices)
+        choices.sort(key=lambda text: text == self.last.get(category))
+        try:
+            async with asyncio.timeout(10):
+                async with self.playback_lock:
+                    for text in choices:
+                        try:
+                            data, _ = await asyncio.to_thread(self.cache.get, text, False, True)
+                        except (AudioError, OSError):
+                            continue
+                        if not self.still_valid(vc, channel_id, epoch):
+                            return
+                        await self.play_audio(vc, data)
+                        self.last[category] = text
+                        return
+        except Exception as exc:
+            log.warning("AA-Voice social playback skipped (%s)", type(exc).__name__)
+
     async def enqueue(self, ctx, vc, text, permanent):
         if self.queue.full():
             await ctx.respond("Queue is full. Try again shortly.", ephemeral=True)
@@ -202,7 +229,10 @@ class VoiceCog(commands.Cog):
                 data, hit = await asyncio.to_thread(self.cache.get, text, permanent)
                 if not self.still_valid(vc, channel_id, epoch):
                     continue
-                await self.play_audio(vc, data)
+                async with self.playback_lock:
+                    if not self.still_valid(vc, channel_id, epoch):
+                        continue
+                    await self.play_audio(vc, data)
                 log.info("AA-Voice playback completed (cache_hit=%s)", hit)
             except asyncio.CancelledError:
                 raise

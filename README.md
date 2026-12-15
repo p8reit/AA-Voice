@@ -4,11 +4,11 @@ Alliance Auth DiscordBot extension for remote Chatterbox speech and cached voice
 
 ## Commands
 
-- `/voice join`: join the caller's regular voice channel.
+- `/voice join`: join the caller's regular voice channel and play a cached greeting.
 - `/voice say text`: speak up to 180 characters, caching identical requests.
 - `/voice play category`: play one of 20 original sayings in 10 categories.
 - `/voice stop`: stop playback and discard pending requests.
-- `/voice leave`: clear pending work and disconnect.
+- `/voice leave`: clear pending work, play a cached farewell, and disconnect.
 - `/voice status`: connection and queue status.
 
 One configured guild and bot process. Administrators and explicitly configured Discord role IDs only. Playback and control require the caller to be in the bot's channel. Maximum five queued requests plus one active.
@@ -56,6 +56,8 @@ Back up the existing Alliance Auth local.py before editing. Add once:
     AA_VOICE_REVISION = "v1"
     AA_VOICE_TIMEOUT = 30
     AA_VOICE_ROLE_IDS = []
+    AA_VOICE_AUTO_GREETING = True
+    AA_VOICE_AUTO_FAREWELL = True
 
 The cog uses the existing DISCORD_GUILD_ID setting. Add numeric Discord FC role IDs only after initial testing. Ensure the bot has View Channel, Connect and Speak in the test voice channel, and Voice States intent. Use an original or authorized cartoon-style reference recording named patrick.wav in the Chatterbox host's data/voices directory. Verify /voices lists it before switching AA_VOICE_PROFILE to patrick. Bump the revision whenever the model, voice reference or synthesis configuration changes, then preload again. Never commit audio references or generated audio.
 
@@ -103,7 +105,7 @@ Join a test channel, run /voice join, /voice play hello, /voice say with unique 
 
 ## Cache and limitations
 
-Validated PCM WAV with atomic writes. SHA-256 keys include the full request and revision. Permanent sayings live in library/; dynamic recordings in cache/ have a 128 MiB oldest-written-first cap. No TTL. Old permanent revisions can be cleaned manually when stopped. No text in normal playback logs; restrict storage permissions and avoid sensitive speech. No automatic events, cross-process cache locking, priority scheduling, idle disconnect or admin GUI. Avoid concurrent preload and bot playback. A stopped announcement may finish remote synthesis and be cached but should not play. No model auto-load/unload. No voice recording. A local mock HTTP test and cache regression tests do not prove live Discord interoperability.
+Validated PCM WAV with atomic writes. SHA-256 keys include the full request and revision. Permanent sayings live in library/; dynamic recordings in cache/ have a 128 MiB oldest-written-first cap. No TTL. Old permanent revisions can be cleaned manually when stopped. No text in normal playback logs; restrict storage permissions and avoid sensitive speech. No automatic member events, cross-process cache locking, priority scheduling, idle disconnect or admin GUI. Avoid concurrent preload and bot playback. A stopped announcement may finish remote synthesis and be cached but should not play. No model auto-load/unload. No voice recording. A local mock HTTP test and cache regression tests do not prove live Discord interoperability.
 
 ## Rollback
 
@@ -115,3 +117,7 @@ Disconnect the bot from voice, restore the settings backup (or remove only the a
     python -m compileall -q aa_voice
 
 See AGENTS.md for the development contract.
+
+## Cached social playback
+
+Explicit successful joins and voluntary leaves play existing hello/goodbye sayings only from cache. Missing audio is skipped; no synthesis request is made. Social playback shares a lock with queued announcements and has a ten-second timeout. Repeated join commands do not greet again. Disable either setting independently. Preload hello and goodbye while the bot is idle. No member listening, recording, personalized memory or database migrations are included in this increment. Live acceptance: join, repeat join, queue a long announcement then leave, and repeat with TTS offline. Verify farewell precedes disconnect and other bot commands still work.
