@@ -131,3 +131,39 @@ Changing the synthesis model or conditioning/precision policy requires a new
 AA_VOICE_REVISION and rebuilt voice library only after acceptance. Tempo-only
 changes do not. Prefetch and streaming remain separate work after playback
 lifecycle hardening and measured inference bottlenecks.
+
+## Turbo qualification result (2026-12-14)
+
+Gamer RTX 4060, Chatterbox 0.1.6 / Torch 2.6.0+cu124, native precision,
+isolated Turbo model with reference audio: nine successful trials.
+
+| Case | Median generation + validation/encode (s) | Median audio (s) | Median RTF | Median peak reserved MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 1.12986 | 2.16 | 0.49555 | 4482 |
+| Medium | 1.69092 | 3.16 | 0.51352 | 4558 |
+| Long | 3.90336 | 6.96 | 0.51632 | 4742 |
+
+First model load including download was 405 seconds. Original service was
+restored and synthesis ready. Remote standard baseline and local Turbo
+benchmark are different measurement boundaries; not a controlled speedup
+comparison. Voice similarity, cached startup and live Discord remain gates.
+
+### Isolated model selection
+
+tools/prepare_chatterbox_model.py creates a separate read-only server overlay
+and Compose override from the exact installed upstream server source.
+It refuses unexpected source anchors and never edits the upstream checkout.
+Only add the override to Patrick's aa-voice-tts project, never the podcast
+project. CHATTERBOX_MODEL defaults to standard; turbo uses the qualified
+public generate signature with CFG and exaggeration zero where supported.
+Advanced generation mode is rejected for Turbo. Existing API model field
+remains chatterbox; /health exposes model_variant. No dependencies, model
+weights, voice references, firewall or tunnel changes.
+
+Run generator tests using python3 -m unittest discover -s tests -p
+'test_model_overlay.py' -v. Validate the overlay with Compose config before
+recreating the service. Use the existing image and model volume; never run
+two GPU models concurrently. Omit the third Compose file and force-recreate
+the original service to roll back. Use a distinct AA_VOICE_REVISION for
+Turbo after audition and API checks, and rebuild the library. Restore the old
+revision if reverting. No automatic model fallback.
