@@ -36,6 +36,8 @@ def load_cog():
 class VoiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.cog = load_cog()(NS(intents=NS(voice_states=True)))
+        self.cog.cache.get = Mock(return_value=(b"cached", True))
+        self.cog.play_audio = AsyncMock()
         self.channel = Channel()
         self.channel.id = 2
         self.channel.permissions_for = Mock(return_value=NS(view_channel=True, connect=True, speak=True))
@@ -91,3 +93,34 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.cog.queue.empty())
         self.assertIsNone(self.cog.worker)
         self.assertIn('disconnecting', self.ctx.respond.call_args.args[0])
+
+    async def test_join_plays_cached_greeting(self):
+        await self.cog.join(self.ctx)
+        self.cog.play_audio.assert_awaited_once_with(self.vc, b"cached")
+        self.assertEqual(self.cog.cache.get.call_args.args[1:], (False, True))
+
+    async def test_existing_connection_does_not_greet(self):
+        self.ctx.guild.voice_client = self.vc
+        await self.cog.join(self.ctx)
+        self.cog.play_audio.assert_not_awaited()
+
+    async def test_leave_plays_before_disconnect(self):
+        self.ctx.guild.voice_client = self.vc
+        async def playback(vc, data):
+            self.vc.disconnect.assert_not_awaited()
+        self.cog.play_audio.side_effect = playback
+        await self.cog.leave(self.ctx)
+        self.cog.play_audio.assert_awaited_once()
+        self.vc.disconnect.assert_awaited_once_with(force=True)
+
+    async def test_leave_disconnects_on_playback_failure(self):
+        self.ctx.guild.voice_client = self.vc
+        self.cog.play_audio.side_effect = RuntimeError("failed")
+        await self.cog.leave(self.ctx)
+        self.vc.disconnect.assert_awaited_once_with(force=True)
+
+    async def test_missing_cached_greeting_skips_playback(self):
+        self.cog.cache.get.side_effect = OSError("missing")
+        await self.cog.join(self.ctx)
+        self.cog.play_audio.assert_not_awaited()
+        self.assertIn("Patrick joined", self.ctx.interaction.edit_original_response.call_args.kwargs["content"])
