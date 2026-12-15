@@ -1,6 +1,7 @@
 """Exact matching only. No transcript collection or automatic learning."""
 import hashlib
 import unicodedata
+from functools import wraps
 
 from aa_voice.audio import MAX_TEXT
 
@@ -20,6 +21,19 @@ def question_key(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def database_call(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        from django.db import close_old_connections
+        close_old_connections()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            close_old_connections()
+    return wrapped
+
+
+@database_call
 def teach(guild_id, question, response):
     from .models import VoiceResponse
 
@@ -33,6 +47,7 @@ def teach(guild_id, question, response):
     )[1]
 
 
+@database_call
 def lookup(guild_id, question):
     from .models import VoiceResponse
 
@@ -41,6 +56,7 @@ def lookup(guild_id, question):
     ).order_by("selections", "pk").values_list("pk", "response")[:20])
 
 
+@database_call
 def selected(guild_id, pk):
     from django.db.models import F
     from .models import VoiceResponse
@@ -50,6 +66,7 @@ def selected(guild_id, pk):
     )
 
 
+@database_call
 def forget(guild_id, question):
     from .models import VoiceResponse
 
