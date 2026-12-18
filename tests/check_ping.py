@@ -37,10 +37,12 @@ class PingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_plain(self):
         await self.invoke("<@123> <@&42>")
+        self.assertEqual(self.channel.send.await_args.args[0], "<@123> <@&42>")
         self.assertEqual(self.channel.send.await_args.kwargs["allowed_mentions"].to_dict(), {"parse": []})
 
     async def test_role(self):
         await self.invoke(role=self.role)
+        self.assertEqual(self.channel.send.await_args.args[0], "<@&42> Form up")
         self.assertEqual(self.channel.send.await_args.kwargs["allowed_mentions"].to_dict(),
                          {"roles": [42], "parse": []})
 
@@ -49,7 +51,7 @@ class PingTests(unittest.IsolatedAsyncioTestCase):
         for target in ("here", "everyone"):
             await self.invoke(audience=target)
             sent = self.channel.send.await_args
-            self.assertTrue(sent.args[0].startswith("@"+target+" "))
+            self.assertEqual(sent.args[0], f"@{target} Form up")
             self.assertEqual(sent.kwargs["allowed_mentions"].to_dict(), {"parse": ["everyone"]})
 
     async def test_rejections(self):
