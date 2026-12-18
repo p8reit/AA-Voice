@@ -54,7 +54,7 @@ class PatrickPing(commands.Cog):
         await ctx.defer(ephemeral=True)
         try:
             sent = await channel.send(
-                f"{prefix}{message}\n— <@{author.id}>", allowed_mentions=mentions,
+                f"{prefix}{message}", allowed_mentions=mentions,
             )
         except discord.Forbidden:
             return await reply("Discord denied Patrick access to that channel.")
