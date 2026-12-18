@@ -9,10 +9,18 @@ pkg=$(authpython -c 'import aa_voice, pathlib; print(pathlib.Path(aa_voice.__fil
 [[ "$pkg" == /home/allianceserver/*/aa_voice ]]
 hook="$pkg/auth_hooks.py"
 ping="$pkg/cogs/ping.py"
-if [[ -e "$ping" || -L "$ping" ]]; then echo "Ping module already present. Stopping."; exit 1; fi
+[[ ! -L "$ping" ]]
+if [[ -e "$ping" ]]; then
+    if cmp -s "$ping" "$src/aa_voice/cogs/ping.py"; then echo "Already installed."; exit 0; fi
+    echo "a313dfaf1e447c35f8da2c76b8e18f4f33c1eac5f20a584d8a8bfc2393fa6157  $ping" | sha256sum -c -
+    grep -qF 'aa_voice.cogs.ping' "$hook"
+fi
 backup=$(mktemp -d /root/patrick-ping.XXXXXXXX)
 echo "Backup: $backup"
 cp -a "$hook" "$backup/auth_hooks.py"
+if [[ -f "$ping" ]]; then
+    cp -a "$ping" "$backup/ping.py"
+else
 "$py" - "$hook" "$backup/new.py" <<'PY'
 import sys, pathlib, re
 source = pathlib.Path(sys.argv[1]).read_text()
@@ -22,17 +30,18 @@ if count != 1 or "aa_voice.cogs.ping" in source:
     sys.exit("Unexpected hook layout. No changes made.")
 pathlib.Path(sys.argv[2]).write_text(edited)
 PY
+fi
 restarted=0
 rollback() {
     trap - EXIT
     cp -a "$backup/auth_hooks.py" "$hook"
-    rm -f "$ping"
+    if [[ -f "$backup/ping.py" ]]; then cp -a "$backup/ping.py" "$ping"; else rm -f "$ping"; fi
     echo "Restored prior files."
     if (( restarted )); then supervisorctl restart authbot; fi
 }
 trap rollback EXIT
 install -m 644 -o allianceserver -g "$(id -gn allianceserver)" "$src/aa_voice/cogs/ping.py" "$ping"
-cat "$backup/new.py" > "$hook"
+if [[ -f "$backup/new.py" ]]; then cat "$backup/new.py" > "$hook"; fi
 authpython manage.py check
 authpython - <<'PY'
 import django, discord, asyncio
